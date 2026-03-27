@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>SLTube AI Ultimate</title>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-storage-compat.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 p-5">
+
+<h1 class="text-3xl font-bold mb-5 text-center">SLTube AI Ultimate</h1>
+
+<!-- Auth -->
+<div id="auth" class="mb-5">
+  <input id="email" type="email" placeholder="Email" class="border p-2 mr-2">
+  <input id="pass" type="password" placeholder="Password" class="border p-2 mr-2">
+  <button onclick="signup()" class="bg-blue-500 text-white px-3 py-2 rounded">Sign Up</button>
+  <button onclick="login()" class="bg-green-500 text-white px-3 py-2 rounded">Login</button>
+</div>
+
+<!-- AI Script Generator -->
+<div id="aiTool" class="mb-5 hidden">
+  <textarea id="scriptPrompt" placeholder="Enter topic/script idea..." class="border p-2 w-full mb-2"></textarea>
+  <button onclick="generateScript()" class="bg-purple-500 text-white px-3 py-2 rounded">Generate Script</button>
+  <textarea id="generatedScript" placeholder="AI Script will appear here..." class="border p-2 w-full mt-2" rows="4"></textarea>
+  <button onclick="autoVideo()" class="bg-orange-500 text-white px-3 py-2 rounded mt-2">Create Video (Stock + Script)</button>
+</div>
+
+<!-- Upload Video -->
+<div id="upload" class="mb-5 hidden">
+  <input id="title" placeholder="Video Title" class="border p-2 mr-2">
+  <input type="file" id="videoFile" class="border p-2 mr-2">
+  <button onclick="uploadVideo()" class="bg-black text-white px-3 py-2 rounded">Upload Video</button>
+</div>
+
+<!-- Feed -->
+<div id="feed" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+<!-- Admin Panel -->
+<div id="adminPanel" class="hidden mt-5 p-3 bg-gray-200 rounded">
+  <h2 class="text-xl font-bold mb-2">Admin Panel</h2>
+  <div id="userStats"></div>
+</div>
+
+<script>
+// 🔥 Firebase Config (replace with your Firebase config)
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "SENDER_ID",
+  appId: "APP_ID"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const storage = firebase.storage();
+
+// --- Auth ---
+function signup(){
+  const email = document.getElementById('email').value;
+  const pass = document.getElementById('pass').value;
+  auth.createUserWithEmailAndPassword(email, pass)
+    .then(() => { alert("Signed up!"); showAIandUpload(); loadFeed(); })
+    .catch(console.error);
+}
+function login(){
+  const email = document.getElementById('email').value;
+  const pass = document.getElementById('pass').value;
+  auth.signInWithEmailAndPassword(email, pass)
+    .then(() => { alert("Logged in!"); showAIandUpload(); loadFeed(); checkAdmin(); })
+    .catch(console.error);
+}
+function showAIandUpload(){
+  document.getElementById('auth').classList.add('hidden');
+  document.getElementById('upload').classList.remove('hidden');
+  document.getElementById('aiTool').classList.remove('hidden');
+}
+
+// --- AI Script Generator ---
+async function generateScript(){
+  const prompt = document.getElementById('scriptPrompt').value;
+  if(!prompt) return alert("Enter topic!");
+  // Replace below with real OpenRouter / GPT API call
+  const script = `🔥 AI Script for "${prompt}"\n\n1. Hook\n2. Story\n3. CTA\n\nGenerated at ${new Date().toLocaleTimeString()}`;
+  document.getElementById('generatedScript').value = script;
+}
+
+// --- Auto Video Creator (Stock Video Simulation) ---
+async function autoVideo(){
+  const script = document.getElementById('generatedScript').value;
+  if(!script) return alert("Generate script first!");
+  // Demo: Create placeholder video file (simulate AI auto video)
+  const blob = new Blob([script], {type: "video/mp4"});
+  const file = new File([blob], `AI_video_${Date.now()}.mp4`, {type: "video/mp4"});
+  document.getElementById('videoFile').files = createFileList(file);
+  alert("✅ AI Video created! Ready to upload.");
+}
+
+// --- Helper to set file input programmatically ---
+function createFileList(file){
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(file);
+  return dataTransfer.files;
+}
+
+// --- Upload Video ---
+async function uploadVideo(){
+  const file = document.getElementById('videoFile').files[0];
+  const title = document.getElementById('title').value || "AI Video";
+  const userId = auth.currentUser.uid;
+  if(!file) return alert("Select file");
+
+  const storageRef = storage.ref(`videos/${file.name}`);
+  await storageRef.put(file);
+  const url = await storageRef.getDownloadURL();
+
+  await db.collection("videos").add({
+    title,
+    url,
+    uploaderId: userId,
+    views: 0,
+    likes: 0,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+
+  alert("Video uploaded!");
+  loadFeed();
+}
+
+// --- Feed ---
+async function loadFeed(){
+  const snapshot = await db.collection("videos").orderBy("createdAt","desc").get();
+  const feed = document.getElementById("feed");
+  feed.innerHTML = "";
+  snapshot.docs.forEach(doc => {
+    const data = doc.data();
+    feed.innerHTML += `
+      <div class="bg-white p-3 rounded shadow">
+        <video src="${data.url}" controls class="w-full mb-2 rounded"></video>
+        <h2 class="font-bold">${data.title}</h2>
+        <button onclick="likeVideo('${doc.id}')" class="bg-red-500 text-white px-2 py-1 mt-1 rounded">Like (${data.likes || 0})</button>
+        <button onclick="addView('${doc.id}')" class="bg-blue-500 text-white px-2 py-1 mt-1 rounded ml-2">View (${data.views || 0})</button>
+      </div>
+    `;
+  });
+}
+
+// --- Likes & Views ---
+async function likeVideo(videoId){
+  const videoRef = db.collection("videos").doc(videoId);
+  await videoRef.update({likes: firebase.firestore.FieldValue.increment(1)});
+  loadFeed();
+}
+async function addView(videoId){
+  const videoRef = db.collection("videos").doc(videoId);
+  await videoRef.update({views: firebase.firestore.FieldValue.increment(1)});
+  loadFeed();
+  checkMonetization(auth.currentUser.uid);
+}
+
+// --- Monetization ---
+async function checkMonetization(userId){
+  const videos = await db.collection("videos").where("uploaderId","==",userId).get();
+  let totalViews = 0;
+  videos.docs.forEach(doc => totalViews += doc.data().views || 0);
+
+  const userDoc = await db.collection("users").doc(userId).get();
+  const subs = userDoc.exists ? (userDoc.data().subscribers || 0) : 0;
+
+  if(subs >= 500 && totalViews >= 1000){
+    alert("🎉 Monetization unlocked!");
+  }
+}
+
+// --- Admin Panel ---
+async function checkAdmin(){
+  if(auth.currentUser.email === "YOUR_ADMIN_EMAIL"){
+    document.getElementById("adminPanel").classList.remove("hidden");
+    const users = await db.collection("users").get();
+    let stats = "";
+    users.docs.forEach(u => stats += `<p>${u.data().email} - Subscribers: ${u.data().subscribers || 0}</p>`);
+    document.getElementById("userStats").innerHTML = stats;
+  }
+}
+</script>
+</body>
+    </html>
